@@ -82,10 +82,6 @@ cat("=== MÉTRICAS TEST ===\n",
 
 
 
-
-
-
-
 vis.gam(modelo2, view=c("Longitud","Latitud"),
         color = "terrain",
         type="response",ticktype = "detailed",theta=120,phi=30)
@@ -186,3 +182,69 @@ p2 <- ggplot() +
 #p2
 
 ggsave("MapaCurvasNivel2.pdf", p2, dpi=320)
+
+
+
+
+
+############ PRUEBA MAPA ############
+#####################################
+
+
+# --- librerías para el mapa ---
+library(sf)
+library(ggplot2)
+library(ggspatial)   # annotation_scale / annotation_north_arrow
+library(dplyr)
+library(scales)
+
+# 1) Consolidar predicciones (ej.: promedio 2019–2022 por municipio)
+pred_test_muni <- test_data2 %>%
+  select(Codigo_DIVIPOLA, Anio, pred_gam) %>%
+  group_by(Codigo_DIVIPOLA) %>%
+  summarise(pred_gam_mean = mean(pred_gam, na.rm = TRUE), .groups = "drop")
+
+# Si los IDs no son del mismo tipo, igualar clases:
+pred_test_muni <- pred_test_muni %>% mutate(Codigo_DIVIPOLA = as.character(Codigo_DIVIPOLA))
+municipios <- municipios %>% mutate(MPIO_CDPMP = as.character(MPIO_CDPMP))
+
+# 2) Unir a la geometría municipal
+muni_pred <- municipios %>%
+  left_join(pred_test_muni, by = c("MPIO_CDPMP" = "Codigo_DIVIPOLA"))
+
+# 3) Mapa (coroplético) de predicciones GAM en TEST (2019–2022, promedio)
+mid_point <- mean(muni_pred$pred_gam_mean, na.rm = TRUE)
+max_val <- max(muni_pred$pred_gam_mean, na.rm = TRUE)
+
+map_gam_test <- ggplot(muni_pred) +
+  geom_sf(aes(fill = pred_gam_mean), color = NA) +
+  geom_sf(fill = NA, color = "gray20", size = 0.1) +
+  scale_fill_viridis_c(
+    option = "H",
+    trans = "log1p",  # maneja asimetría (log(1+x))
+    labels = label_number(big.mark = ","),
+    name = "Ha deforestadas"
+  ) +
+  annotation_scale(location = "bl", bar_cols = c("grey60", "white"), style = "bar") +
+  annotation_north_arrow(location = "tr", which_north = "true",
+                         style = north_arrow_fancy_orienteering) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title   = element_text(hjust = 0.5, face = "bold"),
+    legend.position = "right",
+    legend.key.height = unit(0.6, "cm"),
+    legend.key.width  = unit(0.35, "cm")
+  )
+
+map_gam_test
+
+ggsave("map_gam_test.png", plot = map_gam_test, width = 9.7, height = 7.2, dpi = 300)
+
+
+
+
+
+
+
+
+
