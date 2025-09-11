@@ -1,0 +1,1202 @@
+---
+title: "SAR"
+author: "Nurdgi Medina R"
+date: "2025-01-05"
+output: 
+  rmdformats::readthedown
+---
+
+
+```{r, message=FALSE, warning=FALSE}
+library(readxl)
+library(sf)
+library(tidyverse)
+library(ggplot2)
+library(corrplot)
+library(tmap)
+library(spdep)
+library(caret)
+library(fastDummies)    # one-hot encoding
+library(DMwR2)          # imputation KNN
+library(pspatreg)       # model SAR
+library(VIM)            # Visualization and Imputation of Missing Values
+library(leaflet)        # Crear mapas interactivos
+library(mapview)
+library(webshot2)       # Permite tomar capturas de mapas interactivos
+library(pspatreg)
+library(sphet)
+#library(gstat)
+library(mice)
+library(Amelia)
+library(Metrics)
+library(patchwork)
+
+library(spatialreg)
+library(nnet)
+#library(keras)
+#library(tensorflow)
+```
+
+
+
+
+## **1. Cargar base ICM**
+
+```{r}
+
+ICM2023 <- read_excel("C:/Users/WINDOWS/Documents/MAD/PROFUNDIZACIÓN/DATOS_TESIS/Datos_ICM_2023_V2.xlsx", sheet = "BD_ICM_Municipal", skip = 3)
+
+
+#summary(ICM2023)
+```
+
+# **2. Selección de variables**
+
+```{r}
+
+variables <- c(
+  "Departamento", "Municipio", "Divipola", "Latitud", "Longitud", "AÑO", "CV-01-10", "SOS-01-0", "SOS-02-0", "SOS-03-0", "M-03-12", "M-03-7", "M-03-20", "M-03-21","M-03-25", "M-01-6", "M-03-24", "M-04-16", "M-04-17", "M-04-18", "M-04-18a", "CV-03-16p3", "CV-03-51p3", "CV-03-54p3", "CV-03-36p3", "CV-03-44p3", "EIS-01-0", "EIS-02-0", "EIS-03-0", "CV-02-12e", "CV-03-31e", "CV-03-27", "GPI-01-0", "GPI-02-0", "GPI-03-0", "INS-03-13p3", "INS-02-15", "INS-02-16", "INS-02-11", "INS-02-9", "INS-01-8c", "INS-01-9p3", "PCC-01-0", "PCC-02-0", "PCC-03-0", "P-01-26c")
+
+variables
+```
+
+## **3. Crear un dataframe con todas las variables**
+
+```{r}
+ICM2023_variables <- ICM2023 %>%
+  select(all_of(variables))
+
+#head(ICM2023_variables)
+```
+
+
+```{r}
+
+ICM2023_variables <- ICM2023_variables %>%
+  rename(
+    Departamento = "Departamento",
+    Municipio = "Municipio",
+    Codigo_DIVIPOLA = "Divipola",
+    Latitud = "Latitud",
+    Longitud = "Longitud",
+    Anio = "AÑO",
+    Poblacion_Municipio = "CV-01-10",
+    Indice_Cuidado_Ambiental = "SOS-01-0",
+    Indice_Ecosistemas = "SOS-02-0",
+    Indice_Adaptabilidad = "SOS-03-0",
+    Porcentaje_AguasR_Tratadas = "M-03-12",
+    Concentracion_Material_Particulado = "M-03-7",
+    Vida_Util_Disposicion_RS = "M-03-20",
+    Uso_Suelo_Rural = "M-03-21",
+    Ha_Bosque_Deforestado = "M-03-25",
+    P_Areas_Protegidas = "M-01-6",
+    Eventos_Desastres_Naturales = "M-03-24",
+    Personas_Afectadas_Desastres = "M-04-16",
+    Personas_Fallecidas_Desastres = "M-04-17",
+    Viviendas_Destruidas_Desastres = "M-04-18",
+    Viviendas_Averiadas_Desastres = "M-04-18a",
+    Tasa_Homicidios = "CV-03-16p3",
+    Tasa_Extorsiones = "CV-03-51p3",
+    Tasa_Secuestros = "CV-03-54p3",
+    Tasa_Lesiones_Personales = "CV-03-36p3",
+    Tasa_Hurtos = "CV-03-44p3",
+    Indice_Pobreza = "EIS-01-0",
+    Indice_Salud = "EIS-02-0",
+    Indice_Educacion = "EIS-03-0",
+    Indice_Pobreza_Multidimensional = "CV-02-12e",
+    IRCA = "CV-03-31e",
+    Cobertura_Educacion_Superior = "CV-03-27",
+    Indice_Gobernanza = "GPI-01-0",
+    Indice_Fortaleza_Institucional = "GPI-02-0",
+    Indice_Participacion_Ciudadana = "GPI-03-0",
+    Participacion_Electoral = "INS-03-13p3",
+    Actualizacion_Catastro_Urbano = "INS-02-15",
+    Actualizacion_Catastro_Rural = "INS-02-16",
+    Tipo_Disposicion_Final_RS = "INS-02-11",
+    Pertenencia_Asociacion_Municipios = "INS-02-9",
+    Recaudo_Impuesto_Predial = "INS-01-8c",
+    Participacion_Recursos_Publicos = "INS-01-9p3",
+    Indice_Productividad_Economica = "PCC-01-0",
+    Indice_Competitividad = "PCC-02-0",
+    Indice_Complementariedad_Economica = "PCC-03-0",
+    Valor_Agregado_sin_Extractivas = "P-01-26c"
+  )
+
+```
+
+
+```{r}
+
+# Mostrar nombres de las nuevas variables
+colnames(ICM2023_variables)
+
+head(ICM2023_variables)
+```
+
+
+## **4. Filtrar variables con más del 80% de datos**
+
+```{r}
+
+ICM2023_filt <- ICM2023_variables %>%
+  select_if(~ mean(!is.na(.)) > 0.80)
+
+
+ICM2023_filt
+
+```
+
+
+## **5. Identificar registros duplicados**
+```{r}
+
+duplicados <- ICM2023_filt %>% duplicated() %>% sum()
+
+print(paste("Número de registros duplicados:", duplicados))
+```
+
+
+## **6. Identificar valores nulos**
+```{r}
+
+valores_nulos <- colSums(is.na(ICM2023_filt))
+
+
+print(valores_nulos)
+
+valores_nulos[valores_nulos > 0]
+
+porcentaje_nulos <- colMeans(is.na(ICM2023_filt)) * 100
+print(porcentaje_nulos)
+
+# Mostar solo las variables que tienen % nulos
+porcentaje_nulos[porcentaje_nulos > 0]
+
+```
+
+
+## **7. Graficar valores nulos**
+
+```{r}
+# Porcentaje de valores nulos por variable
+datos_nulos <- data.frame(
+  Variable = names(ICM2023_filt),
+  Porcentaje_NA = colMeans(is.na(ICM2023_filt)) * 100
+)
+
+# Filtrar solo variables con valores nulos
+datos_nulos <- datos_nulos[datos_nulos$Porcentaje_NA > 0, ]
+
+grafico_nulos1 <- ggplot(datos_nulos, aes(x = reorder(Variable, -Porcentaje_NA), y = Porcentaje_NA)) +
+  geom_bar(stat = "identity", fill = "steelblue") +
+  # Añadimos las etiquetas de porcentaje
+  geom_text(aes(label = paste0(round(Porcentaje_NA, 2), "%")),
+            vjust = -0.5, size = 3) +
+  # Para que las etiquetas no queden fuera del plot
+  expand_limits(y = max(datos_nulos$Porcentaje_NA) * 1.1) +
+  theme_minimal() +
+  labs(x     = "Variable",
+       y     = "Porcentaje de valores nulos (%)") +
+  theme(
+    plot.title   = element_text(hjust = 0.5, face = "bold", size = 12),
+    axis.text.x  = element_text(angle = 90, vjust = 0.5, hjust = 1)
+  )
+print(grafico_nulos1)
+
+```
+
+
+```{r}
+# Guardar en PNG
+#ggsave("grafica_nulos1.png", plot = grafico_nulos1, width = 7, height = 5, dpi = 300)
+
+# Guardar en JPG
+#ggsave("grafica_nulos1.jpg", plot = grafico_nulos1, width = 7, height = 5, dpi = 300)
+```
+
+
+
+## **8. Valores atípicos**
+
+### 8.1. Boxplot variable Población_Municipio y Recaudo_Impuesto_Predial
+
+```{r}
+# Transformar a formato largo
+df_poblacion_impuesto <- ICM2023_filt %>%
+  select(Poblacion_Municipio, Recaudo_Impuesto_Predial) %>%
+  pivot_longer(cols = everything(), names_to = "Variable", values_to = "Valor")
+
+# Crear el boxplot
+boxplot_poblacion_impuesto <- ggplot(df_poblacion_impuesto, aes(y = Valor)) +
+  geom_boxplot(outlier.color = "red", fill = "lightblue", color = "black") +
+  theme_minimal() +
+  labs(y = "Valor") +
+  facet_wrap(~Variable, scales = "free") +  # Divide en dos gráficos independientes
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 14)
+  )
+
+print(boxplot_poblacion_impuesto)
+```
+
+
+```{r}
+# Guardar en PNG
+#ggsave("boxplot_poblacion_impuesto.png", plot = boxplot_poblacion_impuesto, width = 7, height = 5, dpi = 300)
+
+# Guardar en JPG
+#ggsave("boxplot_poblacion_impuesto.jpg", plot = boxplot_poblacion_impuesto, width = 7, height = 5, dpi = 300)
+
+```
+
+
+
+### 8.2 Boxplot excluyendo Latitud, Longitud, Anio, Poblacion_Municipio, Recaudo_Impuesto_Predial
+
+```{r, warning=FALSE}
+
+df_long2 <- ICM2023_filt %>%
+  select(where(is.numeric)) %>%  # Filtrar solo variables numéricas
+  select(-c(Latitud, Longitud, Anio, Poblacion_Municipio, Recaudo_Impuesto_Predial)) %>%  # Excluir variables específicas
+  pivot_longer(cols = everything(), names_to = "Variable", values_to = "Valor")
+
+# Crear el boxplot
+boxplot_atipicos1 <- ggplot(df_long2, aes(x = Variable, y = Valor)) +
+  geom_boxplot(outlier.color = "red") +  # Resaltar valores atípicos en rojo
+  coord_flip() +  # Rotar etiquetas para mejor visualización
+  theme_minimal() +
+  labs(x = "Variable",
+       y = "Valor") +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 12)  # Centrar y dar formato al título
+  )
+
+print(boxplot_atipicos1)
+
+```
+
+
+```{r}
+# Guardar en PNG
+ggsave("boxplot_atipicos1.png", plot = boxplot_atipicos1, width = 7, height = 5, dpi = 300)
+
+# Guardar en JPG
+#ggsave("boxplot_atipicos1.jpg", plot = boxplot_atipicos1, width = 7, height = 5, dpi = 300)
+
+```
+
+
+## **9. Imputación de datos**
+
+```{r}
+# Variables con datos faltantes
+
+variables_a_imputar <- c("Vida_Util_Disposicion_RS", "Ha_Bosque_Deforestado",
+                         "Indice_Salud", "Indice_Pobreza_Multidimensional",
+                         "IRCA", "Cobertura_Educacion_Superior",
+                         "Recaudo_Impuesto_Predial", "Participacion_Recursos_Publicos")
+
+```
+
+
+### 9.1. Imputación y comparación con KNN, RLM y EM 
+
+### Indice_Gobernanza
+
+```{r}
+
+# -----------------------------
+# 1. VARIABLES PRUEBA
+# -----------------------------
+variables_predictoras <- c("Indice_Adaptabilidad", "Indice_Ecosistemas", 
+                           "Indice_Cuidado_Ambiental", "Indice_Fortaleza_Institucional", "Tasa_Homicidios")
+variable_objetivo <- "Indice_Gobernanza"
+
+# Crear dataset base
+set.seed(123)
+df_base <- ICM2023_filt %>%
+  select(all_of(c(variable_objetivo, variables_predictoras)))
+
+# Simular valores faltantes (5% de la variable objetivo)
+df_con_na <- df_base
+na_indices <- sample(1:nrow(df_con_na), size = floor(0.05 * nrow(df_con_na)))
+df_con_na[[variable_objetivo]][na_indices] <- NA
+
+# Guardar valores reales antes de la imputación para comparar
+df_reales <- df_base[na_indices, ]
+
+# -----------------------------
+# 2. KNN
+# -----------------------------
+df_knn <- kNN(df_con_na, variable = variable_objetivo, k = 5)
+df_knn <- df_knn %>% select(-ends_with("_imp"))
+valores_knn <- df_knn[na_indices, ]
+
+# -----------------------------
+# 3. REGRESIÓN MÚLTIPLE (mice)
+# -----------------------------
+mice_model <- mice(df_con_na, method = "norm.predict", m = 1, seed = 123)
+df_reg <- complete(mice_model)
+valores_reg <- df_reg[na_indices, ]
+
+# -----------------------------
+# 4. EXPECTATION-MAXIMIZATION (Amelia)
+# -----------------------------
+df_em <- as.data.frame(df_con_na)
+
+#str(df_em)
+
+em_model <- amelia(df_em, m = 1, p2s = 0)
+df_em_imputado <- em_model$imputations[[1]]
+valores_em <- df_em_imputado[na_indices, ]
+
+# -----------------------------
+# 5. CÁLCULO DE MÉTRICAS
+# -----------------------------
+calcular_metricas <- function(reales, imputados, variable) {
+  mse <- mean((imputados - reales)^2)
+  rmse <- sqrt(mse)
+  r2 <- cor(reales, imputados)^2
+  data.frame(MSE = mse, RMSE = rmse, R2 = r2, Variable = variable)
+}
+
+metricas_knn <- calcular_metricas(df_reales[[variable_objetivo]], valores_knn[[variable_objetivo]], variable_objetivo)
+metricas_reg <- calcular_metricas(df_reales[[variable_objetivo]], valores_reg[[variable_objetivo]], variable_objetivo)
+metricas_em  <- calcular_metricas(df_reales[[variable_objetivo]], valores_em[[variable_objetivo]], variable_objetivo)
+
+
+
+metricas_knn$Metodo <- "KNN"
+metricas_reg$Metodo <- "Regresión Múltiple"
+metricas_em$Metodo <- "EM"
+
+# Combinar resultados
+resultados_gobernanza <- bind_rows(metricas_knn, metricas_reg, metricas_em)
+resultados_gobernanza
+
+
+# -----------------------------
+# 6. VISUALIZACIÓN
+# -----------------------------
+resultados_long <- resultados_gobernanza %>%
+  pivot_longer(cols = c(MSE, RMSE, R2), names_to = "Metrica", values_to = "Valor")
+
+comparacion_barras <- ggplot(resultados_long, aes(x = Metodo, y = Valor, fill = Metodo)) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  facet_wrap(~Metrica, scales = "free_y") +
+  labs(title = "Comparación de Técnicas de Imputación",
+       x = "Método", y = "Valor") +
+  theme_minimal(base_size = 14) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+print(comparacion_barras)
+
+```
+
+### Indice_Cuidado_Ambiental
+
+```{r}
+
+# -----------------------------
+# 1. VARIABLES PRUEBA
+# -----------------------------
+variables_predictoras <- c("Indice_Adaptabilidad", "Indice_Ecosistemas", 
+                           "Indice_Gobernanza", "Indice_Fortaleza_Institucional", "Tasa_Homicidios")
+variable_objetivo <- "Indice_Cuidado_Ambiental"
+
+# Crear dataset base
+set.seed(123)
+df_base <- ICM2023_filt %>%
+  select(all_of(c(variable_objetivo, variables_predictoras)))
+
+# Simular valores faltantes (5% de la variable objetivo)
+df_con_na <- df_base
+na_indices <- sample(1:nrow(df_con_na), size = floor(0.05 * nrow(df_con_na)))
+df_con_na[[variable_objetivo]][na_indices] <- NA
+
+# Guardar valores reales antes de la imputación para comparación
+df_reales <- df_base[na_indices, ]
+
+# -----------------------------
+# 2. KNN
+# -----------------------------
+df_knn <- kNN(df_con_na, variable = variable_objetivo, k = 5)
+df_knn <- df_knn %>% select(-ends_with("_imp"))
+valores_knn <- df_knn[na_indices, ]
+
+# -----------------------------
+# 3. REGRESIÓN MÚLTIPLE (mice)
+# -----------------------------
+mice_model <- mice(df_con_na, method = "norm.predict", m = 1, seed = 123)
+df_reg <- complete(mice_model)
+valores_reg <- df_reg[na_indices, ]
+
+# -----------------------------
+# 4. EXPECTATION-MAXIMIZATION (Amelia)
+# -----------------------------
+df_em <- as.data.frame(df_con_na)
+
+#str(df_em)
+
+em_model <- amelia(df_em, m = 1, p2s = 0)
+df_em_imputado <- em_model$imputations[[1]]
+valores_em <- df_em_imputado[na_indices, ]
+
+# -----------------------------
+# 5. CÁLCULO DE MÉTRICAS
+# -----------------------------
+calcular_metricas <- function(reales, imputados, variable) {
+  mse <- mean((imputados - reales)^2)
+  rmse <- sqrt(mse)
+  r2 <- cor(reales, imputados)^2
+  data.frame(MSE = mse, RMSE = rmse, R2 = r2, Variable = variable)
+}
+
+metricas_knn <- calcular_metricas(df_reales[[variable_objetivo]], valores_knn[[variable_objetivo]], variable_objetivo)
+metricas_reg <- calcular_metricas(df_reales[[variable_objetivo]], valores_reg[[variable_objetivo]], variable_objetivo)
+metricas_em  <- calcular_metricas(df_reales[[variable_objetivo]], valores_em[[variable_objetivo]], variable_objetivo)
+
+
+
+metricas_knn$Metodo <- "KNN"
+metricas_reg$Metodo <- "Regresión Múltiple"
+metricas_em$Metodo <- "EM"
+
+# Combinar resultados
+resultados_ambiental <- bind_rows(metricas_knn, metricas_reg, metricas_em)
+resultados_ambiental
+
+
+# -----------------------------
+# 6. VISUALIZACIÓN
+# -----------------------------
+resultados_long <- resultados_ambiental %>%
+  pivot_longer(cols = c(MSE, RMSE, R2), names_to = "Metrica", values_to = "Valor")
+
+comparacion_barras <- ggplot(resultados_long, aes(x = Metodo, y = Valor, fill = Metodo)) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  facet_wrap(~Metrica, scales = "free_y") +
+  labs(title = "Comparación de técnicas de imputación",
+       x = "Método", y = "Valor") +
+  theme_minimal(base_size = 14) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+print(comparacion_barras)
+
+```
+
+
+### Tasa_Homicidios
+
+```{r}
+
+# -----------------------------
+# 1. VARIABLES PRUEBA
+# -----------------------------
+variables_predictoras <- c("Indice_Adaptabilidad", "Indice_Ecosistemas", 
+                           "Indice_Gobernanza", "Indice_Cuidado_Ambiental", "Indice_Fortaleza_Institucional")
+variable_objetivo <- "Tasa_Homicidios"
+
+# Crear dataset base
+set.seed(123)
+df_base <- ICM2023_filt %>%
+  select(all_of(c(variable_objetivo, variables_predictoras)))
+
+# Simular valores faltantes (5% de la variable objetivo)
+df_con_na <- df_base
+na_indices <- sample(1:nrow(df_con_na), size = floor(0.05 * nrow(df_con_na)))
+df_con_na[[variable_objetivo]][na_indices] <- NA
+
+# Guardar valores reales antes de la imputación para comparación
+df_reales <- df_base[na_indices, ]
+
+# -----------------------------
+# 2. KNN
+# -----------------------------
+df_knn <- kNN(df_con_na, variable = variable_objetivo, k = 5)
+df_knn <- df_knn %>% select(-ends_with("_imp"))
+valores_knn <- df_knn[na_indices, ]
+
+# -----------------------------
+# 3. REGRESIÓN MÚLTIPLE (mice)
+# -----------------------------
+mice_model <- mice(df_con_na, method = "norm.predict", m = 1, seed = 123)
+df_reg <- complete(mice_model)
+valores_reg <- df_reg[na_indices, ]
+
+# -----------------------------
+# 4. EXPECTATION-MAXIMIZATION (Amelia)
+# -----------------------------
+df_em <- as.data.frame(df_con_na)
+
+#str(df_em)
+
+em_model <- amelia(df_em, m = 1, p2s = 0)
+df_em_imputado <- em_model$imputations[[1]]
+valores_em <- df_em_imputado[na_indices, ]
+
+# -----------------------------
+# 5. CÁLCULO DE MÉTRICAS
+# -----------------------------
+calcular_metricas <- function(reales, imputados, variable) {
+  mse <- mean((imputados - reales)^2)
+  rmse <- sqrt(mse)
+  r2 <- cor(reales, imputados)^2
+  data.frame(MSE = mse, RMSE = rmse, R2 = r2, Variable = variable)
+}
+
+metricas_knn <- calcular_metricas(df_reales[[variable_objetivo]], valores_knn[[variable_objetivo]], variable_objetivo)
+metricas_reg <- calcular_metricas(df_reales[[variable_objetivo]], valores_reg[[variable_objetivo]], variable_objetivo)
+metricas_em  <- calcular_metricas(df_reales[[variable_objetivo]], valores_em[[variable_objetivo]], variable_objetivo)
+
+
+
+metricas_knn$Metodo <- "KNN"
+metricas_reg$Metodo <- "Regresión Múltiple"
+metricas_em$Metodo <- "Expectation-Maximization"
+
+# Combinar resultados
+resultados_homicidios <- bind_rows(metricas_knn, metricas_reg, metricas_em)
+resultados_homicidios
+
+
+# -----------------------------
+# 6. VISUALIZACIÓN
+# -----------------------------
+resultados_long <- resultados_homicidios %>%
+  pivot_longer(cols = c(MSE, RMSE, R2), names_to = "Metrica", values_to = "Valor")
+
+comparacion_barras <- ggplot(resultados_long, aes(x = Metodo, y = Valor, fill = Metodo)) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  facet_wrap(~Metrica, scales = "free_y") +
+  labs(title = "Comparación de técnicas de imputación",
+       x = "Método", y = "Valor") +
+  theme_minimal(base_size = 14) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+print(comparacion_barras)
+
+```
+
+### Fortaleza_Institucional
+
+```{r}
+
+# -----------------------------
+# 1. VARIABLES PRUEBA
+# -----------------------------
+variables_predictoras <- c("Indice_Adaptabilidad", "Indice_Ecosistemas", 
+                           "Indice_Gobernanza", "Indice_Cuidado_Ambiental", "Tasa_Homicidios")
+variable_objetivo <-  "Indice_Fortaleza_Institucional"
+
+# Crear dataset base
+set.seed(123)
+df_base <- ICM2023_filt %>%
+  select(all_of(c(variable_objetivo, variables_predictoras)))
+
+# Simular valores faltantes (5% de la variable objetivo)
+df_con_na <- df_base
+na_indices <- sample(1:nrow(df_con_na), size = floor(0.05 * nrow(df_con_na)))
+df_con_na[[variable_objetivo]][na_indices] <- NA
+
+# Guardar valores reales antes de la imputación para comparación
+df_reales <- df_base[na_indices, ]
+
+# -----------------------------
+# 2. KNN
+# -----------------------------
+df_knn <- kNN(df_con_na, variable = variable_objetivo, k = 5)
+df_knn <- df_knn %>% select(-ends_with("_imp"))
+valores_knn <- df_knn[na_indices, ]
+
+# -----------------------------
+# 3. REGRESIÓN MÚLTIPLE (mice)
+# -----------------------------
+mice_model <- mice(df_con_na, method = "norm.predict", m = 1, seed = 123)
+df_reg <- complete(mice_model)
+valores_reg <- df_reg[na_indices, ]
+
+# -----------------------------
+# 4. EXPECTATION-MAXIMIZATION (Amelia)
+# -----------------------------
+df_em <- as.data.frame(df_con_na)
+
+#str(df_em)
+
+em_model <- amelia(df_em, m = 1, p2s = 0)
+df_em_imputado <- em_model$imputations[[1]]
+valores_em <- df_em_imputado[na_indices, ]
+
+# -----------------------------
+# 5. CÁLCULO DE MÉTRICAS
+# -----------------------------
+calcular_metricas <- function(reales, imputados, variable) {
+  mse <- mean((imputados - reales)^2)
+  rmse <- sqrt(mse)
+  r2 <- cor(reales, imputados)^2
+  data.frame(MSE = mse, RMSE = rmse, R2 = r2, Variable = variable)
+}
+
+metricas_knn <- calcular_metricas(df_reales[[variable_objetivo]], valores_knn[[variable_objetivo]], variable_objetivo)
+metricas_reg <- calcular_metricas(df_reales[[variable_objetivo]], valores_reg[[variable_objetivo]], variable_objetivo)
+metricas_em  <- calcular_metricas(df_reales[[variable_objetivo]], valores_em[[variable_objetivo]], variable_objetivo)
+
+
+
+metricas_knn$Metodo <- "KNN"
+metricas_reg$Metodo <- "Regresión Múltiple"
+metricas_em$Metodo <- "Expectation-Maximization"
+
+# Combinar resultados
+resultados_fortaleza <- bind_rows(metricas_knn, metricas_reg, metricas_em)
+resultados_fortaleza
+
+
+# -----------------------------
+# 6. VISUALIZACIÓN
+# -----------------------------
+resultados_long <- resultados_fortaleza %>%
+  pivot_longer(cols = c(MSE, RMSE, R2), names_to = "Metrica", values_to = "Valor")
+
+comparacion_barras <- ggplot(resultados_long, aes(x = Metodo, y = Valor, fill = Metodo)) +
+  geom_bar(stat = "identity", position = position_dodge()) +
+  facet_wrap(~Metrica, scales = "free_y") +
+  labs(title = "Comparación de técnicas de imputación",
+       x = "Método", y = "Valor") +
+  theme_minimal(base_size = 14) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+print(comparacion_barras)
+
+```
+
+
+### 9.2. KNN
+
+```{r}
+# Aplicar imputación con kNN en Solo las variables con NA
+ICM2023_Imput_kNN <- VIM::kNN(ICM2023_filt, variable = variables_a_imputar, k = 5)
+
+
+# Eliminar las columnas adicionales generadas por kNN
+ICM2023_KNN <- ICM2023_Imput_kNN %>% select(-ends_with("_imp"))
+
+
+# Verificar que ya no haya valores nulos 
+colSums(is.na(ICM2023_KNN))  # Debe devolver solo ceros
+```
+
+
+# **10. Estandarizar variables**
+
+```{r}
+
+variables_numericas <- ICM2023_KNN %>%
+  select(where(is.numeric)) %>%
+  select(-c(Latitud, Longitud, Anio, Poblacion_Municipio)) %>%
+  names()
+
+
+# valores mínimos y máximos de cada variable
+p_i <- sapply(ICM2023_KNN[variables_numericas], min, na.rm = TRUE)  
+m_i <- sapply(ICM2023_KNN[variables_numericas], max, na.rm = TRUE)   
+
+
+# Estandarización - Normalziación
+ICM2023_estandarizado <- ICM2023_KNN %>%
+  mutate(across(all_of(variables_numericas), 
+                ~ ((. - p_i[as.character(cur_column())]) / (m_i[as.character(cur_column())] - p_i[as.character(cur_column())])) * 100
+  ))
+
+# Verificar que la transformación
+#summary(ICM2023_estandarizado[, variables_numericas])
+```
+
+
+```{r}
+#save(ICM2023_filt_estandarizado, file="NurgieSAR.RData")
+```
+
+
+
+```{r}
+# Sobrescribir la base original con los datos normalizados
+#ICM2023_filt <- ICM2023_filt_estandarizado
+
+#save(ICM2023_filt, file="NurgieSAR.RData")
+
+```
+
+
+# **11. Modelado**
+
+### Verificación información
+
+```{r}
+### Verificar cada municipio todos los años
+
+ICM2023_estandarizado %>% group_by(Codigo_DIVIPOLA) %>% 
+  summarise(N=n()) %>% group_by(N) %>% count()
+
+
+### Años
+
+ICM2023_estandarizado %>% group_by(Anio) %>% 
+  summarise(N=n()) %>% group_by(N) %>% count()
+
+
+### Organizar la base
+
+dataSar <- ICM2023_estandarizado %>% arrange(Anio, Codigo_DIVIPOLA)
+```
+
+
+
+Cargar información shp**
+
+```{r}
+
+# Leer el shapefile de municipios de Colombia
+municipios <- st_read(
+  dsn = "C:/Users/WINDOWS/Documents/MAD/PROFUNDIZACIÓN/DATOS_TESIS/SHP_Colombia",
+  layer = "MGN_MPIO_POLITICO",
+  options = "ENCODING=UTF8")
+
+# Verificar estructura del objeto espacial
+print(municipios)
+#summary(municipios)
+
+
+# Transformar a CRS WGS84 (EPSG:4326) para compatibilidad con leaflet
+#municipios <- st_transform(municipios, crs = 4326)
+
+```
+
+```{r}
+# Crear el mapa interactivo
+leaflet(municipios) %>%
+  addTiles() %>%  # Agregar mapa base
+  addPolygons(fillColor = "steelblue", 
+              color = "black", 
+              weight = 0.5, 
+              opacity = 1, 
+              fillOpacity = 0.5,
+              highlight = highlightOptions(weight = 2, color = "red", bringToFront = TRUE),
+              label = ~paste(MPIO_CNMBR, " - ", DPTO_CNMBR)) %>% 
+  addProviderTiles(providers$CartoDB.Positron) %>%  # Cambiar fondo del mapa
+  setView(lng = -74.2973, lat = 4.5709, zoom = 5)  # Centrar en Colombia con zoom inicial
+
+
+#mapshot(mapa_leaflet, file = "mapa_colombia.png")
+```
+
+
+
+```{r}
+#Graficar mapa sencillo
+
+#mapa_municipios <- ggplot() +
+#  geom_sf(data = municipios, fill = "lightgray", color = "black", size = 0.2) +
+#  theme_minimal() +
+#  labs(title = "Mapa de Municipios de Colombia",
+#       caption = "Fuente: Datos geoespaciales de Colombia") +
+#  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 14))
+
+# Mostrar el mapa
+#print(mapa_municipios)
+
+```
+
+
+
+```{r}
+### Mapa del promedio de Ha_Bosque_Deforestado
+
+Mapa <- municipios %>% left_join(dataSar %>% group_by(Codigo_DIVIPOLA) %>% 
+  summarise(HAM=mean(Ha_Bosque_Deforestado)),
+  by=c("MPIO_CDPMP"="Codigo_DIVIPOLA"))
+```
+
+
+```{r}
+p1 <- ggplot()+geom_sf(data=Mapa, aes(fill = HAM))+
+  coord_sf()
+
+p1 <- p1 +ggspatial::annotation_scale(
+  location = "tl",
+  bar_cols = c("grey60", "white")
+) +
+  ggspatial::annotation_north_arrow(
+    location = "bl", which_north = "true",
+    pad_x = unit(0, "in"), pad_y = unit(0, "in"),
+    style = ggspatial::north_arrow_nautical(
+      fill = c("grey40", "white"),
+      line_col = "grey20"
+    )
+  )+
+  xlab("Longitude")+
+  ylab("Latitude")+
+  scale_fill_gradientn(colours = c("darkred", "orange",
+                                   "yellow"),
+                       name = "Hectareas Bosque Deforestado", ,na.value="white")
+
+#ggsave("Colombia_Ha.pdf",p1, dpi=320)
+
+
+```
+
+
+```{r, warning=FALSE}
+# Quitamos a San Andres y Providencia: San Andrés y Providencia no tienen municipios vecinos en la matriz de pesos espaciales, lo que puede generar problemas en modelos de regresión espacial.
+
+municipios_SA <- municipios %>% 
+  mutate(CD = substr(MPIO_CDPMP,1,2)) %>% 
+  filter(CD!="88")                          
+
+
+# Geometría plana   -   Desactivar geometría esférica
+sf_use_s2(FALSE)      
+
+```
+
+
+```{r}
+#Vecindad tipo reina (queen)
+vecinos_reina <- poly2nb(municipios_SA, queen = TRUE, snap = 1e-6)
+
+
+# Verificar municipios sin vecinos
+sin_vecinos <- which(card(vecinos_reina) == 0)
+if (length(sin_vecinos) > 0) {
+  cat("Municipios sin vecinos (índices):", sin_vecinos, "\n")
+  # Asignar vecino más cercano a los municipios aislados
+  coords <- st_coordinates(st_centroid(municipios_SA))
+  knn <- knearneigh(coords, k = 1)
+  vecinos_reina <- include.self(knn2nb(knn, sym = TRUE))
+}
+
+
+# Lista de pesos row-standardized
+cont.listw <- nb2listw(vecinos_reina, style = "W", zero.policy = TRUE)
+
+
+# Matriz de pesos como matriz densa (opcional)
+matstand <- nb2mat(vecinos_reina, zero.policy = TRUE)   ## no estoy segura de porqué está ahí
+
+
+# Convertir conexiones a líneas
+lineas_vecinas <- nb2lines(
+  vecinos_reina,
+  coords = st_coordinates(st_centroid(municipios_SA)),
+  as_sf = TRUE,
+  proj4string = st_crs(municipios_SA)
+)
+
+```
+```{r}
+# Mapa con vecinos (Reina)
+
+mapa_queen <- tm_shape(municipios_SA) +
+  tm_borders(col = "gray50", lwd = 0.5) +
+  tm_shape(lineas_vecinas) +
+  tm_lines(col = "black", lwd = 0.5) +
+  # Grilla de coordenadas
+  tm_grid(
+    X = NA,
+    Y = NA,
+    col = "gray70",
+    alpha = 0.3,
+    labels.inside.frame = FALSE,
+    labels.format = list(fun = function(x) sprintf("%.1f°", x))
+  ) +
+  # Rosa de los vientos
+  tm_compass(
+    type = "4star",
+    position = c("right", "top"),
+    size = 1.2,
+    show.labels = TRUE
+  ) +
+  # Barra de escala
+  tm_scale_bar(
+    position = c("left", "bottom"),
+    text.size = 0.6
+  ) +
+  tm_layout(
+    frame = TRUE,
+    inner.margins = c(0.02, 0.02, 0.02, 0.02),
+    legend.show = FALSE
+  )
+
+# Mostrar el mapa
+mapa_queen
+
+
+# Guardar 
+tmap_save(
+  tm       = mapa_queen, filename = "mapa_queen.png",
+  width    = 2000,  height   = 3000,
+  units    = "px",    #width/height se interpreten en píxeles
+  dpi      = 300
+)
+
+```
+
+
+
+```{r}
+wt1 <- Matrix::Matrix(matstand, sparse=TRUE)
+
+
+# Suma valores de cada fila para saber cantidad de vecinos por municipio
+rowSums(as.matrix(wt1))
+
+
+Wyear <- kronecker(diag(13), wt1)
+
+dataSar$lHAM = log(dataSar$Ha_Bosque_Deforestado+1)
+
+# Variable rezagada: Influencia de la deforestación en municipios vecinos sobre el municipio actual.
+#EspaY: captura dependencia espacial de la deforestación
+
+dataSar$EspaY = as.vector(Wyear%*%dataSar$lHAM)
+
+```
+
+
+### Modelo Lineal
+
+
+
+```{r}
+#--------------------------------------------------
+# Ajuste y evaluación de un modelo OLS con Train/Test
+#--------------------------------------------------
+
+
+# Partición temporal
+train_data <- dataSar %>% filter(Anio >= 2010, Anio <= 2018)
+test_data  <- dataSar %>% filter(Anio >= 2019, Anio <= 2022)
+
+# Definir fórmula
+fmla <- lHAM ~ 
+  EspaY + Anio + Poblacion_Municipio + Indice_Cuidado_Ambiental +
+  Indice_Ecosistemas + Indice_Adaptabilidad + Porcentaje_AguasR_Tratadas +
+  Vida_Util_Disposicion_RS + Personas_Afectadas_Desastres +
+  Personas_Fallecidas_Desastres + Viviendas_Destruidas_Desastres +
+  Viviendas_Averiadas_Desastres + Tasa_Homicidios + Tasa_Extorsiones +
+  Tasa_Secuestros + Tasa_Lesiones_Personales + Tasa_Hurtos +
+  Indice_Pobreza + Indice_Salud + Indice_Educacion +
+  Indice_Pobreza_Multidimensional + IRCA + Cobertura_Educacion_Superior +
+  Indice_Gobernanza + Indice_Fortaleza_Institucional +
+  Indice_Participacion_Ciudadana + Actualizacion_Catastro_Urbano +
+  Actualizacion_Catastro_Rural + Tipo_Disposicion_Final_RS +
+  Pertenencia_Asociacion_Municipios + Recaudo_Impuesto_Predial +
+  Participacion_Recursos_Publicos + Indice_Productividad_Economica +
+  Indice_Competitividad + Indice_Complementariedad_Economica +
+  Valor_Agregado_sin_Extractivas
+
+# Ajustar OLS en TRAIN
+modelo_LM <- lm(fmla, data = train_data)
+summary(modelo_LM)
+
+
+# Predicciones en TRAIN y TEST
+pred_train <- predict(modelo_LM, newdata = train_data)
+pred_test  <- predict(modelo_LM, newdata = test_data)
+
+# Cálculo de métricas
+
+## TRAIN
+y_train    <- train_data$lHAM
+mse_train  <- mean((y_train - pred_train)^2)
+rmse_train <- rmse(y_train, pred_train)
+mae_train  <- mae(y_train, pred_train)
+r2_train   <- cor(y_train, pred_train, use = "complete.obs")^2
+
+## TEST
+y_test    <- test_data$lHAM
+mse_test  <- mean((y_test - pred_test)^2)
+rmse_test <- rmse(y_test, pred_test)
+mae_test  <- mae(y_test, pred_test)
+r2_test   <- cor(y_test, pred_test, use = "complete.obs")^2
+
+# Mostrar resultados
+cat("=== METRICAS TRAIN ===\n")
+cat(sprintf("MSE:   %.4f\n", mse_train))
+cat(sprintf("RMSE:  %.4f\n", rmse_train))
+cat(sprintf("MAE:   %.4f\n", mae_train))
+cat(sprintf("R²:    %.4f\n\n", r2_train))
+
+cat("=== METRICAS TEST ===\n")
+cat(sprintf("MSE:   %.4f\n", mse_test))
+cat(sprintf("RMSE:  %.4f\n", rmse_test))
+cat(sprintf("MAE:   %.4f\n", mae_test))
+cat(sprintf("R²:    %.4f\n", r2_test))
+
+```
+
+
+```{r}
+# Generar data.frames reducidos para Train y Test ---
+df_train <- train_data %>%
+  transmute(
+    Real      = lHAM,        # Valor real (log Ha deforestado)
+    Predicho  = pred_train,  # Predicción en train
+    dataset   = "Train"
+  )
+
+df_test <- test_data %>%
+  transmute(
+    Real      = lHAM,       # Valor real (log Ha deforestado)
+    Predicho  = pred_test,  # Predicción en test
+    dataset   = "Test"
+  )
+
+# Unir y ordenar
+df_all <- bind_rows(df_train, df_test) %>%
+  mutate(dataset = factor(dataset, levels = c("Train", "Test")))
+
+
+modelo_OLS <- ggplot(df_all, aes(x = Real, y = Predicho, color = dataset)) +
+  geom_point(alpha = 0.6, size = 1.8) +
+  geom_abline(slope = 1, intercept = 0,
+              linetype = "dashed", color = "grey40") +
+  facet_wrap(~ dataset, scales = "free", nrow = 1) +
+  scale_color_manual(
+    values = c("Train" = "#1f77b4", "Test" = "#ff7f0e"),
+    guide  = FALSE
+  ) +
+  labs(
+    title    = "Real vs. Predicción",
+    subtitle = "Modelo Lineal",
+    x        = "Hectáreas de Bosque Deforestado real (log Ha deforestado)",
+    y        = "Predicción del modelo (ha)"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title    = element_text(face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5)
+  )
+
+modelo_OLS
+
+#ggsave("modelo_OLS.png", plot = modelo_nn_1, width = 7, height = 5, dpi = 300)
+```
+
+
+
+### SAR
+
+#### Model_SARAR_1
+
+
+
+
+```{r}
+
+# Sin Anio, Lat, Lon, Poblacion Municipal
+
+
+model_SARAR_1 <-spreg(Ha_Bosque_Deforestado~Indice_Cuidado_Ambiental+
+                Indice_Ecosistemas+Indice_Adaptabilidad+Porcentaje_AguasR_Tratadas+
+                Vida_Util_Disposicion_RS+Personas_Afectadas_Desastres+
+                Personas_Fallecidas_Desastres+Viviendas_Destruidas_Desastres+
+                Viviendas_Averiadas_Desastres+Tasa_Homicidios+Tasa_Extorsiones+
+                Tasa_Secuestros+Tasa_Lesiones_Personales+Tasa_Hurtos+Indice_Pobreza+
+                Indice_Salud+Indice_Educacion+Indice_Pobreza_Multidimensional+IRCA+
+                Cobertura_Educacion_Superior+Indice_Gobernanza+Indice_Fortaleza_Institucional+
+                Indice_Participacion_Ciudadana+Actualizacion_Catastro_Urbano+
+                Actualizacion_Catastro_Rural+Tipo_Disposicion_Final_RS+
+                Pertenencia_Asociacion_Municipios+Recaudo_Impuesto_Predial+
+                Participacion_Recursos_Publicos+Indice_Productividad_Economica+
+                Indice_Competitividad+Indice_Complementariedad_Economica+
+                Valor_Agregado_sin_Extractivas, data=dataSar,
+               listw =Wyear,model="sarar",het=FALSE, q=2)
+
+
+
+
+summary(model_SARAR_1)
+
+
+
+X <- as.matrix(model_SARAR_1$model)  # convertir el diseño del modelo a matriz
+coeficientes <- model_SARAR_1$coefficients[1:ncol(X)]  # tomar solo los coeficientes de las variables (sin rho y lambda)
+pred_sarar <- as.vector(X %*% coeficientes)  # obtener valores predichos
+
+
+
+A = Diagonal(nrow(X))-coeficientes[ncol(X)+1]*Wyear
+pred_sarar = solve(A)%*%X%*%coeficientes
+
+
+
+
+
+
+
+
+##### Métricas modelo SARAR 1
+
+# Obtener valores reales y predichos
+valores_reales <- as.numeric(dataSar$Ha_Bosque_Deforestado)
+predicciones   <- as.numeric(fitted(model_SARAR_1, newdata = dataSar, listw = Wyear))
+
+# Ajuste de epsilon para MAPE
+epsilon <- 1e-4
+valores_aj <- ifelse(abs(valores_reales) < epsilon, epsilon, valores_reales)
+
+# Cálculo de métricas
+MSE  <- mean((valores_reales - predicciones)^2)
+RMSE <- sqrt(MSE)
+MAE  <- mean(abs(valores_reales - predicciones))
+R2   <- cor(valores_reales, predicciones, use = "complete.obs")^2
+
+
+# Mostrar resultados
+cat(
+  "MSE:  ", round(MSE, 4), "\n",
+  "RMSE: ", round(RMSE, 4), "\n",
+  "MAE:  ", round(MAE, 4), "\n",
+  "R²:   ", round(R2, 4), "\n",
+)
+```
+
+
+
+
+
+```{r}
+
+# MODELO ALI
+
+
+load("ParaNurdgieSARAR.RData")
+
+# Obtener valores reales y predichos
+valores_reales <- as.numeric(train_data$Ha_Bosque_Deforestado)
+predicciones   <- predTrain
+
+# Ajuste de epsilon para MAPE
+epsilon <- 1e-4
+valores_aj <- ifelse(abs(valores_reales) < epsilon, epsilon, valores_reales)
+
+# Cálculo de métricas
+MSE  <- mean((valores_reales - predicciones)^2)
+RMSE <- sqrt(MSE)
+MAE  <- mean(abs(valores_reales - predicciones))
+R2   <- cor(valores_reales, predicciones, use = "complete.obs")^2
+
+
+# Mostrar resultados
+cat(
+  "MSE:  ", round(MSE, 4), "\n",
+  "RMSE:", round(RMSE, 4), "\n",
+  "MAE:  ", round(MAE, 4), "\n",
+  "R2:   ", round(R2, 4), "\n"
+)
+```
+
+
+
+
